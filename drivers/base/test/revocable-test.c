@@ -480,12 +480,71 @@ revocable_test_concurrent_access_prepare(struct kunit *test,
 	return ctx;
 }
 
+static void _revocable_test_concurrent_access(struct kunit *test,
+					      struct revocable *rev,
+					      void *real_res, bool dynamic)
+{
+	void *res;
+	struct test_concurrent_access_context *ctx;
+	int ret, i;
+
+	ctx = revocable_test_concurrent_access_prepare(test, rev, dynamic);
+
+	ctx[1].expected_res = real_res;
+	/* consumer1 enters read-side critical section. */
+	complete(&ctx[1].enter);
+	wait_for_completion(&ctx[1].entered);
+
+	/* provider0 revokes the resource. */
+	complete(&ctx[0].enter);
+	ret = read_poll_timeout(rcu_access_pointer, res, !res, 1000, 100000,
+				false, rev->res);
+	if (ret) {
+		for (i = 2; i >= 0; --i) {
+			kthread_stop_put(ctx[i].thread);
+			if (i > 0)
+				revocable_handle_destroy(&ctx[i].rh);
+		}
+		if (dynamic)
+			revocable_put(rev);
+		else
+			revocable_destroy(rev);
+		KUNIT_ASSERT_EQ(test, ret, 0);
+	}
+	/* provider0 can't exit.  It's waiting for the grace period. */
+	ret = wait_for_completion_timeout(&ctx[0].exited, msecs_to_jiffies(100));
+	KUNIT_EXPECT_EQ(test, ret, 0);
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 3);
+
+	ctx[2].expected_res = NULL;
+	/* consumer2 enters read-side critical section. */
+	complete(&ctx[2].enter);
+	wait_for_completion(&ctx[2].entered);
+
+	/* consumer{1,2} exit read-side critical section. */
+	for (i = 1; i < 3; ++i) {
+		complete(&ctx[i].exit);
+		kthread_stop_put(ctx[i].thread);
+		revocable_handle_destroy(&ctx[i].rh);
+	}
+
+	/* provider0 exits as all readers exit their critical section. */
+	kthread_stop_put(ctx[0].thread);
+	if (dynamic) {
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+		/* Drop the provider reference. */
+		revocable_put(rev);
+	} else {
+		revocable_destroy(rev);
+	}
+}
+
 static void revocable_embedded_test_concurrent_access(struct kunit *test)
 {
 	struct revocable *rev;
-	void *real_res = (void *)0x12345678, *res;
-	struct test_concurrent_access_context *ctx;
-	int ret, i;
+	void *real_res = (void *)0x12345678;
+	int ret;
 
 	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, rev);
@@ -494,103 +553,20 @@ static void revocable_embedded_test_concurrent_access(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, ret, 0);
 	KUNIT_EXPECT_FALSE(test, rev->dynamic);
 
-	ctx = revocable_test_concurrent_access_prepare(test, rev, false);
-
-	ctx[1].expected_res = real_res;
-	/* consumer1 enters read-side critical section. */
-	complete(&ctx[1].enter);
-	wait_for_completion(&ctx[1].entered);
-
-	/* provider0 revokes the resource. */
-	complete(&ctx[0].enter);
-	ret = read_poll_timeout(rcu_access_pointer, res, !res, 1000, 100000,
-				false, rev->res);
-	if (ret) {
-		for (i = 2; i >= 0; --i) {
-			kthread_stop_put(ctx[i].thread);
-			if (i > 0)
-				revocable_handle_destroy(&ctx[i].rh);
-		}
-		revocable_destroy(rev);
-		KUNIT_ASSERT_EQ(test, ret, 0);
-	}
-	/* provider0 can't exit.  It's waiting for the grace period. */
-	ret = wait_for_completion_timeout(&ctx[0].exited, msecs_to_jiffies(100));
-	KUNIT_EXPECT_EQ(test, ret, 0);
-
-	ctx[2].expected_res = NULL;
-	/* consumer2 enters read-side critical section. */
-	complete(&ctx[2].enter);
-	wait_for_completion(&ctx[2].entered);
-
-	/* consumer{1,2} exit read-side critical section. */
-	for (i = 1; i < 3; ++i) {
-		complete(&ctx[i].exit);
-		kthread_stop_put(ctx[i].thread);
-		revocable_handle_destroy(&ctx[i].rh);
-	}
-
-	/* provider0 exits as all readers exit their critical section. */
-	kthread_stop_put(ctx[0].thread);
-
-	revocable_destroy(rev);
+	_revocable_test_concurrent_access(test, rev, real_res, false);
 }
 
 static void revocable_dynamic_test_concurrent_access(struct kunit *test)
 {
 	struct revocable *rev;
-	void *real_res = (void *)0x12345678, *res;
-	struct test_concurrent_access_context *ctx;
-	int ret, i;
+	void *real_res = (void *)0x12345678;
 
 	rev = revocable_alloc(real_res);
 	KUNIT_ASSERT_NOT_NULL(test, rev);
 	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
 	KUNIT_EXPECT_TRUE(test, rev->dynamic);
 
-	ctx = revocable_test_concurrent_access_prepare(test, rev, true);
-
-	ctx[1].expected_res = real_res;
-	/* consumer1 enters read-side critical section. */
-	complete(&ctx[1].enter);
-	wait_for_completion(&ctx[1].entered);
-
-	/* provider0 revokes the resource. */
-	complete(&ctx[0].enter);
-	ret = read_poll_timeout(rcu_access_pointer, res, !res, 1000, 100000,
-				false, rev->res);
-	if (ret) {
-		for (i = 2; i >= 0; --i) {
-			kthread_stop_put(ctx[i].thread);
-			if (i > 0)
-				revocable_handle_destroy(&ctx[i].rh);
-		}
-		revocable_put(rev);
-		KUNIT_ASSERT_EQ(test, ret, 0);
-	}
-	/* provider0 can't exit.  It's waiting for the grace period. */
-	ret = wait_for_completion_timeout(&ctx[0].exited, msecs_to_jiffies(100));
-	KUNIT_EXPECT_EQ(test, ret, 0);
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 3);
-
-	ctx[2].expected_res = NULL;
-	/* consumer2 enters read-side critical section. */
-	complete(&ctx[2].enter);
-	wait_for_completion(&ctx[2].entered);
-
-	/* consumer{1,2} exit read-side critical section. */
-	for (i = 1; i < 3; ++i) {
-		complete(&ctx[i].exit);
-		kthread_stop_put(ctx[i].thread);
-		revocable_handle_destroy(&ctx[i].rh);
-	}
-
-	/* provider0 exits as all readers exit their critical section. */
-	kthread_stop_put(ctx[0].thread);
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
-
-	/* Drop the provider reference. */
-	revocable_put(rev);
+	_revocable_test_concurrent_access(test, rev, real_res, true);
 }
 
 static struct kunit_case revocable_test_cases[] = {

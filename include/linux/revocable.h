@@ -53,6 +53,7 @@ int __revocable_init(struct revocable *rev, void *res, const char *name,
  * @res: The pointer of resource.
  *
  * This initializes a resource provider handle embedded within another struct.
+ * May sleep as initializing the underlying SRCU state can allocate memory.
  *
  * Return: 0 on success; negative on errors.
  */
@@ -77,6 +78,8 @@ struct revocable *__revocable_alloc(void *res, const char *name,
  *
  * Additional references can be acquired and released with revocable_get()
  * and revocable_put().
+ *
+ * May sleep (uses GFP_KERNEL allocation and initializes SRCU).
  *
  * Return: The pointer of struct revocable.  NULL on errors.
  */

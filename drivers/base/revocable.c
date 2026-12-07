@@ -89,6 +89,9 @@ EXPORT_SYMBOL_GPL(__revocable_init);
  * @rev: The pointer of resource provider.
  *
  * This destroys a resource provider handle embedded within another struct.
+ *
+ * This function may sleep and requires that no readers are currently active.
+ * Do not call it from atomic context.
  */
 void revocable_destroy(struct revocable *rev)
 {
@@ -177,6 +180,11 @@ EXPORT_SYMBOL_GPL(revocable_put);
  *
  * This invalidates the resource by setting `(struct revocable *)->res` to NULL
  * to indicate the resource has gone.
+ *
+ * This function calls synchronize_srcu() and therefore sleeps waiting for all
+ * active readers to finish.  It must not be called from atomic context, inside
+ * a revocable_try_access() critical section on the same @rev, or while holding
+ * a lock that can be acquired inside one.
  */
 void revocable_revoke(struct revocable *rev)
 {

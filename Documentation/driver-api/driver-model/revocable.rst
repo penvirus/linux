@@ -142,6 +142,8 @@ Example Usage (Embedded Allocation)
         struct foo_device *foo_dev = container_of(dev, struct foo_device, dev);
 
         // Cleanup the embedded revocable internal state once no consumers remain.
+        // Note: revocable_destroy() may sleep, so the final put_device() must
+        // not occur in atomic context.
         revocable_destroy(&foo_dev->rev);
         kfree(foo_dev);
     }

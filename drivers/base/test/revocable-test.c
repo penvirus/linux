@@ -31,12 +31,15 @@ static int get_refcount(struct revocable *rev)
 	return refcount_read(&rev->kref.refcount);
 }
 
-static void _revocable_embedded_test_basic(struct kunit *test,
-					   struct revocable *rev)
+static void revocable_embedded_test_basic(struct kunit *test)
 {
+	struct revocable *rev;
 	struct revocable_handle rh;
 	void *real_res = (void *)0x12345678, *res;
 	int ret;
+
+	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, rev);
 
 	ret = revocable_init(rev, real_res);
 	KUNIT_ASSERT_EQ(test, ret, 0);
@@ -51,23 +54,6 @@ static void _revocable_embedded_test_basic(struct kunit *test,
 	revocable_handle_destroy(&rh);
 	revocable_revoke(rev);
 	revocable_destroy(rev);
-}
-
-static void revocable_embedded_test_basic_stack(struct kunit *test)
-{
-	struct revocable rev;
-
-	_revocable_embedded_test_basic(test, &rev);
-}
-
-static void revocable_embedded_test_basic_heap(struct kunit *test)
-{
-	struct revocable *rev;
-
-	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
-	KUNIT_ASSERT_NOT_NULL(test, rev);
-
-	_revocable_embedded_test_basic(test, rev);
 }
 
 static void revocable_dynamic_test_basic(struct kunit *test)
@@ -96,12 +82,15 @@ static void revocable_dynamic_test_basic(struct kunit *test)
 	revocable_put(rev);
 }
 
-static void _revocable_embedded_test_revocation(struct kunit *test,
-						struct revocable *rev)
+static void revocable_embedded_test_revocation(struct kunit *test)
 {
+	struct revocable *rev;
 	struct revocable_handle rh;
 	void *real_res = (void *)0x12345678, *res;
 	int ret;
+
+	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, rev);
 
 	ret = revocable_init(rev, real_res);
 	KUNIT_ASSERT_EQ(test, ret, 0);
@@ -121,23 +110,6 @@ static void _revocable_embedded_test_revocation(struct kunit *test,
 
 	revocable_handle_destroy(&rh);
 	revocable_destroy(rev);
-}
-
-static void revocable_embedded_test_revocation_stack(struct kunit *test)
-{
-	struct revocable rev;
-
-	_revocable_embedded_test_revocation(test, &rev);
-}
-
-static void revocable_embedded_test_revocation_heap(struct kunit *test)
-{
-	struct revocable *rev;
-
-	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
-	KUNIT_ASSERT_NOT_NULL(test, rev);
-
-	_revocable_embedded_test_revocation(test, rev);
 }
 
 static void revocable_dynamic_test_revocation(struct kunit *test)
@@ -224,10 +196,13 @@ static void call_revocable_try_access_or_return_void_scoped(struct kunit *test,
 
 static void revocable_embedded_test_try_access_macro(struct kunit *test)
 {
-	struct revocable rev_on_stack, *rev = &rev_on_stack;
+	struct revocable *rev;
 	void *real_res = (void *)0x12345678, *res;
 	int ret;
 	bool accessed;
+
+	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, rev);
 
 	ret = revocable_init(rev, real_res);
 	KUNIT_ASSERT_EQ(test, ret, 0);
@@ -473,10 +448,13 @@ revocable_test_concurrent_access_prepare(struct kunit *test,
 
 static void revocable_embedded_test_concurrent_access(struct kunit *test)
 {
-	struct revocable rev_on_stack, *rev = &rev_on_stack;
+	struct revocable *rev;
 	void *real_res = (void *)0x12345678, *res;
 	struct test_concurrent_access_context *ctx;
 	int ret, i;
+
+	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, rev);
 
 	ret = revocable_init(rev, real_res);
 	KUNIT_ASSERT_EQ(test, ret, 0);
@@ -582,11 +560,9 @@ static void revocable_dynamic_test_concurrent_access(struct kunit *test)
 }
 
 static struct kunit_case revocable_test_cases[] = {
-	KUNIT_CASE(revocable_embedded_test_basic_stack),
-	KUNIT_CASE(revocable_embedded_test_basic_heap),
+	KUNIT_CASE(revocable_embedded_test_basic),
 	KUNIT_CASE(revocable_dynamic_test_basic),
-	KUNIT_CASE(revocable_embedded_test_revocation_stack),
-	KUNIT_CASE(revocable_embedded_test_revocation_heap),
+	KUNIT_CASE(revocable_embedded_test_revocation),
 	KUNIT_CASE(revocable_dynamic_test_revocation),
 	KUNIT_CASE(revocable_embedded_test_try_access_macro),
 	KUNIT_CASE(revocable_dynamic_test_try_access_macro),

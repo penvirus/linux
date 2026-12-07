@@ -37,6 +37,9 @@ struct revocable {
  *
  * Note: All members of this structure are intended to be opaque and should
  * not be accessed directly by the users.
+ *
+ * A single handle supports only one active access at a time (it is not safe
+ * for concurrent or nested/re-entrant accesses across threads or IRQ context).
  */
 struct revocable_handle {
 	struct revocable *rev;

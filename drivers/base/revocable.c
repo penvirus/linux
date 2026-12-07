@@ -263,6 +263,9 @@ EXPORT_SYMBOL_GPL(revocable_handle_destroy);
  * revocable_try_access() always enters the SRCU critical section, so callers
  * must still call revocable_withdraw_access() even when it returns NULL.
  *
+ * A single @rh supports only one active access at a time; concurrent or
+ * nested/re-entrant calls on the same handle are not permitted.
+ *
  * Return: The pointer to the resource.  NULL if the resource has gone.
  */
 void *revocable_try_access(struct revocable_handle *rh)

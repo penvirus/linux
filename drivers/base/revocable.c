@@ -69,20 +69,12 @@
  *   down.
  */
 
-/**
- * revocable_init() - Initialize struct revocable.
- * @rev: The pointer of resource provider.
- * @res: The pointer of resource.
- *
- * This initializes a resource provider handle embedded within another struct.
- *
- * Return: 0 on success; negative on errors.
- */
-int revocable_init(struct revocable *rev, void *res)
+int __revocable_init(struct revocable *rev, void *res, const char *name,
+		     struct lock_class_key *key)
 {
 	int ret;
 
-	ret = init_srcu_struct(&rev->srcu);
+	ret = __init_srcu_struct(&rev->srcu, name, key);
 	if (ret)
 		return ret;
 
@@ -90,7 +82,7 @@ int revocable_init(struct revocable *rev, void *res)
 	RCU_INIT_POINTER(rev->res, res);
 	return 0;
 }
-EXPORT_SYMBOL_GPL(revocable_init);
+EXPORT_SYMBOL_GPL(__revocable_init);
 
 /**
  * revocable_destroy() - Destroy struct revocable.
@@ -104,20 +96,8 @@ void revocable_destroy(struct revocable *rev)
 }
 EXPORT_SYMBOL_GPL(revocable_destroy);
 
-/**
- * revocable_alloc() - Allocate struct revocable.
- * @res: The pointer of resource.
- *
- * This allocates a resource provider handle with an initial reference count
- * of 1.  On success, the caller owns the initial reference and must call
- * revocable_put() to drop it when done.
- *
- * Additional references can be acquired and released with revocable_get()
- * and revocable_put().
- *
- * Return: The pointer of struct revocable.  NULL on errors.
- */
-struct revocable *revocable_alloc(void *res)
+struct revocable *__revocable_alloc(void *res, const char *name,
+				    struct lock_class_key *key)
 {
 	struct revocable *rev;
 	int ret;
@@ -126,7 +106,7 @@ struct revocable *revocable_alloc(void *res)
 	if (!rev)
 		return NULL;
 
-	ret = revocable_init(rev, res);
+	ret = __revocable_init(rev, res, name, key);
 	if (ret) {
 		kfree(rev);
 		return NULL;
@@ -136,7 +116,7 @@ struct revocable *revocable_alloc(void *res)
 	kref_init(&rev->kref);
 	return rev;
 }
-EXPORT_SYMBOL_GPL(revocable_alloc);
+EXPORT_SYMBOL_GPL(__revocable_alloc);
 
 /**
  * revocable_get() - Increment the reference count of the provider handle.

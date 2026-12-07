@@ -108,13 +108,13 @@ dynamic allocation should be used.
 .. kernel-doc:: include/linux/revocable.h
    :identifiers: revocable
 
-.. kernel-doc:: drivers/base/revocable.c
+.. kernel-doc:: include/linux/revocable.h
    :identifiers: revocable_init
 
 .. kernel-doc:: drivers/base/revocable.c
    :identifiers: revocable_destroy
 
-.. kernel-doc:: drivers/base/revocable.c
+.. kernel-doc:: include/linux/revocable.h
    :identifiers: revocable_alloc
 
 .. kernel-doc:: drivers/base/revocable.c

@@ -45,11 +45,47 @@ struct revocable_handle {
 };
 
 /* For embedded provider handle. */
-int revocable_init(struct revocable *rev, void *res);
+int __revocable_init(struct revocable *rev, void *res, const char *name,
+		     struct lock_class_key *key);
+/**
+ * revocable_init() - Initialize struct revocable.
+ * @rev: The pointer of resource provider.
+ * @res: The pointer of resource.
+ *
+ * This initializes a resource provider handle embedded within another struct.
+ *
+ * Return: 0 on success; negative on errors.
+ */
+#define revocable_init(rev, res)					\
+({									\
+	static struct lock_class_key __rev_key;				\
+									\
+	__revocable_init((rev), (res), #rev, &__rev_key);		\
+})
 void revocable_destroy(struct revocable *rev);
 
 /* For dynamically allocated provider handle. */
-struct revocable *revocable_alloc(void *res);
+struct revocable *__revocable_alloc(void *res, const char *name,
+				    struct lock_class_key *key);
+/**
+ * revocable_alloc() - Allocate struct revocable.
+ * @res: The pointer of resource.
+ *
+ * This allocates a resource provider handle with an initial reference count
+ * of 1.  On success, the caller owns the initial reference and must call
+ * revocable_put() to drop it when done.
+ *
+ * Additional references can be acquired and released with revocable_get()
+ * and revocable_put().
+ *
+ * Return: The pointer of struct revocable.  NULL on errors.
+ */
+#define revocable_alloc(res)						\
+({									\
+	static struct lock_class_key __rev_key;				\
+									\
+	__revocable_alloc((res), #res, &__rev_key);			\
+})
 void revocable_get(struct revocable *rev);
 void revocable_put(struct revocable *rev);
 

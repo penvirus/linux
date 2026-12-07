@@ -67,6 +67,11 @@ static void revocable_dynamic_test_basic(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
 	KUNIT_EXPECT_TRUE(test, rev->dynamic);
 
+	revocable_get(rev);
+	KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
+	revocable_put(rev);
+	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
 	revocable_handle_init(rev, &rh);
 	KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
 
@@ -138,68 +143,198 @@ static void revocable_dynamic_test_revocation(struct kunit *test)
 	KUNIT_EXPECT_PTR_EQ(test, res, NULL);
 	revocable_withdraw_access(&rh);
 
+	/* Consumer outlives provider: drop provider ref before handle destroy. */
 	KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
-	revocable_handle_destroy(&rh);
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
 	revocable_put(rev);
+	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+	revocable_handle_destroy(&rh);
 }
 
-static int call_revocable_try_access_or_return_err(struct revocable *rev)
+static int call_revocable_try_access_or_return_err(struct kunit *test,
+						   struct revocable *rev,
+						   void *expected_res)
 {
 	void *res;
 
 	revocable_try_access_or_return_err(rev, res, -ENXIO);
+	KUNIT_EXPECT_PTR_EQ(test, res, expected_res);
 	return 0;
 }
 
-static int call_revocable_try_access_or_return(struct revocable *rev)
+static int call_revocable_try_access_or_return(struct kunit *test,
+					       struct revocable *rev,
+					       void *expected_res)
 {
 	void *res;
 
 	revocable_try_access_or_return(rev, res);
+	KUNIT_EXPECT_PTR_EQ(test, res, expected_res);
 	return 0;
 }
 
 static void call_revocable_try_access_or_return_void(struct kunit *test,
-						     struct revocable *rev)
+						     struct revocable *rev,
+						     void *expected_res,
+						     bool *accessed)
 {
 	void *res;
 
 	revocable_try_access_or_return_void(rev, res);
-	KUNIT_FAIL(test, "unreachable");
+	KUNIT_EXPECT_PTR_EQ(test, res, expected_res);
+	*accessed = true;
 }
 
-static int call_revocable_try_access_or_return_err_scoped(struct revocable *rev)
+static int call_revocable_try_access_or_return_err_scoped(struct kunit *test,
+							  struct revocable *rev,
+							  void *expected_res)
 {
 	void *res;
 
-	revocable_try_access_or_return_err_scoped(rev, res, -ENXIO) {}
+	revocable_try_access_or_return_err_scoped(rev, res, -ENXIO) {
+		KUNIT_EXPECT_PTR_EQ(test, res, expected_res);
+	}
 	return 0;
 }
 
-static int call_revocable_try_access_or_return_scoped(struct revocable *rev)
+static int call_revocable_try_access_or_return_scoped(struct kunit *test,
+						      struct revocable *rev,
+						      void *expected_res)
 {
 	void *res;
 
-	revocable_try_access_or_return_scoped(rev, res) {}
+	revocable_try_access_or_return_scoped(rev, res) {
+		KUNIT_EXPECT_PTR_EQ(test, res, expected_res);
+	}
 	return 0;
 }
 
 static void call_revocable_try_access_or_return_void_scoped(struct kunit *test,
-							    struct revocable *rev)
+							    struct revocable *rev,
+							    void *expected_res,
+							    bool *accessed)
 {
 	void *res;
 
-	revocable_try_access_or_return_void_scoped(rev, res) {}
-	KUNIT_FAIL(test, "unreachable");
+	revocable_try_access_or_return_void_scoped(rev, res) {
+		KUNIT_EXPECT_PTR_EQ(test, res, expected_res);
+		*accessed = true;
+	}
+}
+
+static void _revocable_test_try_access_macro(struct kunit *test,
+					     struct revocable *rev,
+					     void *real_res, bool dynamic)
+{
+	void *res;
+	int ret;
+	bool accessed;
+
+	{
+		revocable_try_access_with(rev, res);
+		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
+		if (dynamic)
+			KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
+	}
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
+	accessed = false;
+	revocable_try_access_with_scoped(rev, res) {
+		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
+		if (dynamic)
+			KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
+		accessed = true;
+	}
+	KUNIT_EXPECT_TRUE(test, accessed);
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
+	ret = call_revocable_try_access_or_return_err(test, rev, real_res);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+
+	ret = call_revocable_try_access_or_return(test, rev, real_res);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+
+	accessed = false;
+	call_revocable_try_access_or_return_void(test, rev, real_res, &accessed);
+	KUNIT_EXPECT_TRUE(test, accessed);
+
+	ret = call_revocable_try_access_or_return_err_scoped(test, rev, real_res);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+
+	ret = call_revocable_try_access_or_return_scoped(test, rev, real_res);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+
+	accessed = false;
+	call_revocable_try_access_or_return_void_scoped(test, rev, real_res, &accessed);
+	KUNIT_EXPECT_TRUE(test, accessed);
+
+	accessed = false;
+	revocable_try_access_or_skip_scoped(rev, res) {
+		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
+		if (dynamic)
+			KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
+		accessed = true;
+	}
+	KUNIT_EXPECT_TRUE(test, accessed);
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
+	revocable_revoke(rev);
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
+	{
+		revocable_try_access_with(rev, res);
+		KUNIT_EXPECT_PTR_EQ(test, res, NULL);
+		if (dynamic)
+			KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
+	}
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
+	accessed = false;
+	revocable_try_access_with_scoped(rev, res) {
+		KUNIT_EXPECT_PTR_EQ(test, res, NULL);
+		if (dynamic)
+			KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
+		accessed = true;
+	}
+	KUNIT_EXPECT_TRUE(test, accessed);
+	if (dynamic)
+		KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
+
+	ret = call_revocable_try_access_or_return_err(test, rev, NULL);
+	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
+
+	ret = call_revocable_try_access_or_return(test, rev, NULL);
+	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
+
+	accessed = false;
+	call_revocable_try_access_or_return_void(test, rev, NULL, &accessed);
+	KUNIT_EXPECT_FALSE(test, accessed);
+
+	ret = call_revocable_try_access_or_return_err_scoped(test, rev, NULL);
+	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
+
+	ret = call_revocable_try_access_or_return_scoped(test, rev, NULL);
+	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
+
+	accessed = false;
+	call_revocable_try_access_or_return_void_scoped(test, rev, NULL, &accessed);
+	KUNIT_EXPECT_FALSE(test, accessed);
+
+	accessed = false;
+	revocable_try_access_or_skip_scoped(rev, res)
+		accessed = true;
+	KUNIT_EXPECT_FALSE(test, accessed);
 }
 
 static void revocable_embedded_test_try_access_macro(struct kunit *test)
 {
 	struct revocable *rev;
-	void *real_res = (void *)0x12345678, *res;
+	void *real_res = (void *)0x12345678;
 	int ret;
-	bool accessed;
 
 	rev = kunit_kzalloc(test, sizeof(*rev), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, rev);
@@ -208,52 +343,7 @@ static void revocable_embedded_test_try_access_macro(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, ret, 0);
 	KUNIT_EXPECT_FALSE(test, rev->dynamic);
 
-	{
-		revocable_try_access_with(rev, res);
-		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
-	}
-
-	accessed = false;
-	revocable_try_access_with_scoped(rev, res) {
-		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
-		accessed = true;
-	}
-	KUNIT_EXPECT_TRUE(test, accessed);
-
-	revocable_revoke(rev);
-
-	{
-		revocable_try_access_with(rev, res);
-		KUNIT_EXPECT_PTR_EQ(test, res, NULL);
-	}
-
-	accessed = false;
-	revocable_try_access_with_scoped(rev, res) {
-		KUNIT_EXPECT_PTR_EQ(test, res, NULL);
-		accessed = true;
-	}
-	KUNIT_EXPECT_TRUE(test, accessed);
-
-	ret = call_revocable_try_access_or_return_err(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
-
-	ret = call_revocable_try_access_or_return(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
-
-	call_revocable_try_access_or_return_void(test, rev);
-
-	ret = call_revocable_try_access_or_return_err_scoped(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
-
-	ret = call_revocable_try_access_or_return_scoped(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
-
-	call_revocable_try_access_or_return_void_scoped(test, rev);
-
-	accessed = false;
-	revocable_try_access_or_skip_scoped(rev, res)
-		accessed = true;
-	KUNIT_EXPECT_FALSE(test, accessed);
+	_revocable_test_try_access_macro(test, rev, real_res, false);
 
 	revocable_destroy(rev);
 }
@@ -261,70 +351,14 @@ static void revocable_embedded_test_try_access_macro(struct kunit *test)
 static void revocable_dynamic_test_try_access_macro(struct kunit *test)
 {
 	struct revocable *rev;
-	void *real_res = (void *)0x12345678, *res;
-	int ret;
-	bool accessed;
+	void *real_res = (void *)0x12345678;
 
 	rev = revocable_alloc(real_res);
 	KUNIT_ASSERT_NOT_NULL(test, rev);
 	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
 	KUNIT_EXPECT_TRUE(test, rev->dynamic);
 
-	{
-		revocable_try_access_with(rev, res);
-		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
-		KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
-	}
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
-
-	accessed = false;
-	revocable_try_access_with_scoped(rev, res) {
-		KUNIT_EXPECT_PTR_EQ(test, res, real_res);
-		KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
-		accessed = true;
-	}
-	KUNIT_EXPECT_TRUE(test, accessed);
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
-
-	revocable_revoke(rev);
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
-
-	{
-		revocable_try_access_with(rev, res);
-		KUNIT_EXPECT_PTR_EQ(test, res, NULL);
-		KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
-	}
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
-
-	accessed = false;
-	revocable_try_access_with_scoped(rev, res) {
-		KUNIT_EXPECT_PTR_EQ(test, res, NULL);
-		KUNIT_EXPECT_EQ(test, get_refcount(rev), 2);
-		accessed = true;
-	}
-	KUNIT_EXPECT_TRUE(test, accessed);
-	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
-
-	ret = call_revocable_try_access_or_return_err(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
-
-	ret = call_revocable_try_access_or_return(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
-
-	call_revocable_try_access_or_return_void(test, rev);
-
-	ret = call_revocable_try_access_or_return_err_scoped(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENXIO);
-
-	ret = call_revocable_try_access_or_return_scoped(rev);
-	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
-
-	call_revocable_try_access_or_return_void_scoped(test, rev);
-
-	accessed = false;
-	revocable_try_access_or_skip_scoped(rev, res)
-		accessed = true;
-	KUNIT_EXPECT_FALSE(test, accessed);
+	_revocable_test_try_access_macro(test, rev, real_res, true);
 
 	KUNIT_EXPECT_EQ(test, get_refcount(rev), 1);
 	revocable_put(rev);

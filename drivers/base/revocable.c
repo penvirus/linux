@@ -48,8 +48,9 @@
  *   This function enters an SRCU read-side critical section and returns
  *   the pointer to the resource.  If the provider has already freed the
  *   resource, it returns NULL.  After use, the consumer calls
- *   revocable_withdraw_access() to exit the SRCU critical section.  There
- *   are some macro level helpers for doing that.
+ *   revocable_withdraw_access() to exit the SRCU critical section (even
+ *   if revocable_try_access() returned NULL).  There are some macro
+ *   level helpers for doing that.
  *
  *   The API provides the following contract:
  *
@@ -258,6 +259,9 @@ EXPORT_SYMBOL_GPL(revocable_handle_destroy);
  * revocable_withdraw_access() must occur in the same context.  For example, it
  * is illegal to invoke revocable_withdraw_access() in an irq handler if the
  * matching revocable_try_access() was invoked in process context.
+ *
+ * revocable_try_access() always enters the SRCU critical section, so callers
+ * must still call revocable_withdraw_access() even when it returns NULL.
  *
  * Return: The pointer to the resource.  NULL if the resource has gone.
  */
